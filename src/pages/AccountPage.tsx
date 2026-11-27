@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Award, Flame, LogOut, Sparkles } from 'lucide-react';
+import { Award, Flame, KeyRound, LogOut, MailCheck, Sparkles } from 'lucide-react';
 import type { PieceSymbol } from 'chess.js';
 import { useAuth } from '../context/AuthContext';
 import { useStudy } from '../context/StudyContext';
@@ -31,17 +31,21 @@ export const AccountPage: React.FC = () => {
     signUpWithPassword,
     signInWithGoogle,
     sendMagicLink,
+    verifyEmailCode,
     signOut,
     updateLeaderboardOptIn,
   } = useAuth();
   const { state, justMigrated } = useStudy();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [signInMethod, setSignInMethod] = useState<'code' | 'password'>('code');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
   const [faculty, setFaculty] = useState<FacultyCode | ''>('');
   const [studyPlace, setStudyPlace] = useState('');
   const [chessElo, setChessElo] = useState('');
@@ -74,10 +78,43 @@ export const AccountPage: React.FC = () => {
     setError('');
     setNotice('');
     const formattedFaculty = formatFacultyValue(faculty, studyPlace);
+
+    if (mode === 'signin' && signInMethod === 'code') {
+      if (!email.trim()) {
+        setError(t.common.requiredField);
+        return;
+      }
+      setBusy(true);
+      try {
+        if (!codeSent) {
+          const res = await sendMagicLink(email.trim(), { faculty: formattedFaculty || undefined });
+          if (res.error) setError(res.error);
+          else {
+            setCodeSent(true);
+            setNotice(t.account.codeSentNotice);
+          }
+        } else {
+          if (!otpCode.trim()) {
+            setError(t.common.requiredField);
+            return;
+          }
+          const res = await verifyEmailCode(email.trim(), otpCode.trim(), {
+            faculty: formattedFaculty || undefined,
+          });
+          if (res.error) setError(res.error);
+          else navigate(safeNext);
+        }
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (mode === 'signup' && (!formattedFaculty || (faculty === 'OTHER' && !studyPlace.trim()))) {
       setError(t.common.requiredField);
       return;
     }
+
     setBusy(true);
     try {
       const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
@@ -94,8 +131,8 @@ export const AccountPage: React.FC = () => {
             });
       if (res.error) setError(res.error);
       else if (mode === 'signup') {
-        setNotice('Account created. Check your inbox if email confirmation is required, or jump to My Chess House.');
-      } else if (rawNext) {
+        setNotice(t.account.codeSentNotice);
+      } else {
         navigate(safeNext);
       }
     } finally {
@@ -118,18 +155,22 @@ export const AccountPage: React.FC = () => {
     }
   };
 
-  const handleMagicLink = async () => {
+  const handleResendCode = async () => {
     setError('');
     setNotice('');
     if (!email.trim()) {
-      setError('Enter your email first.');
+      setError(t.common.requiredField);
       return;
     }
+    const formattedFaculty = formatFacultyValue(faculty, studyPlace);
     setBusy(true);
     try {
-      const res = await sendMagicLink(email.trim());
+      const res = await sendMagicLink(email.trim(), { faculty: formattedFaculty || undefined });
       if (res.error) setError(res.error);
-      else setNotice('Sign-in link sent. Check your inbox.');
+      else {
+        setCodeSent(true);
+        setNotice(t.account.codeSentNotice);
+      }
     } finally {
       setBusy(false);
     }
@@ -215,6 +256,43 @@ export const AccountPage: React.FC = () => {
             <div className="flex-grow border-t border-[#D6C5A9] dark:border-[#413A32]" />
           </div>
 
+          {mode === 'signin' && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSignInMethod('code');
+                  setError('');
+                  setNotice('');
+                }}
+                className={`py-2 px-3 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  signInMethod === 'code'
+                    ? 'border-[#538D4E] bg-[#538D4E]/15 text-[#262421] dark:text-[#F2F0E6]'
+                    : 'border-[#C6AF8B] dark:border-[#4A4238] text-[#6B5F52] dark:text-[#A8A095]'
+                }`}
+              >
+                <MailCheck className="w-3.5 h-3.5" />
+                {t.account.emailCodeTab}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSignInMethod('password');
+                  setError('');
+                  setNotice('');
+                }}
+                className={`py-2 px-3 rounded-md border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  signInMethod === 'password'
+                    ? 'border-[#538D4E] bg-[#538D4E]/15 text-[#262421] dark:text-[#F2F0E6]'
+                    : 'border-[#C6AF8B] dark:border-[#4A4238] text-[#6B5F52] dark:text-[#A8A095]'
+                }`}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {t.account.passwordTab}
+              </button>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'signup' && (
               <>
@@ -272,25 +350,60 @@ export const AccountPage: React.FC = () => {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (codeSent) setCodeSent(false);
+                }}
                 className={INPUT_CLASS}
               />
             </div>
 
-            <div>
-              <label htmlFor="acc-pass" className="block text-sm font-semibold mb-1.5">
-                {t.account.passwordLabel}
-              </label>
-              <input
-                id="acc-pass"
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className={INPUT_CLASS}
-              />
-            </div>
+            {mode === 'signin' && signInMethod === 'code' && codeSent && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="acc-otp" className="block text-sm font-semibold">
+                    {t.account.codeLabel}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleResendCode}
+                    disabled={busy}
+                    className="text-xs font-semibold text-[#538D4E] dark:text-[#7FB979] hover:underline"
+                  >
+                    {t.account.resendCodeBtn}
+                  </button>
+                </div>
+                <input
+                  id="acc-otp"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                  required
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="123456"
+                  className={`${INPUT_CLASS} font-mono-tabular tracking-widest text-center text-base`}
+                />
+              </div>
+            )}
+
+            {(mode === 'signup' || signInMethod === 'password') && (
+              <div>
+                <label htmlFor="acc-pass" className="block text-sm font-semibold mb-1.5">
+                  {t.account.passwordLabel}
+                </label>
+                <input
+                  id="acc-pass"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            )}
 
             <FacultySelector
               faculty={faculty}
@@ -335,18 +448,15 @@ export const AccountPage: React.FC = () => {
               disabled={busy}
               className="btn-piece-slide w-full py-3 rounded-md bg-[#538D4E] hover:bg-[#467A42] text-white text-sm font-semibold transition-colors disabled:opacity-60"
             >
-              {mode === 'signup' ? t.join.playYourMoveBtn : t.account.signInBtn}
+              {mode === 'signup'
+                ? t.join.playYourMoveBtn
+                : signInMethod === 'code'
+                ? codeSent
+                  ? t.account.verifyCodeBtn
+                  : t.account.sendCodeBtn
+                : t.account.signInBtn}
             </button>
           </form>
-
-          <button
-            type="button"
-            onClick={handleMagicLink}
-            disabled={busy}
-            className="w-full py-2 rounded-md border border-[#C6AF8B] dark:border-[#4A4238] text-xs font-semibold text-[#262421] dark:text-[#F2F0E6] hover:bg-[#EFE2CB] dark:hover:bg-[#322C24] transition-colors"
-          >
-            {t.account.magicLinkBtn}
-          </button>
 
           <p className="text-xs text-[#6B5F52] dark:text-[#A8A095] leading-relaxed">
             {t.account.alreadyMemberLinkedNote}{' '}

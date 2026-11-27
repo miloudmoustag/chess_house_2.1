@@ -382,6 +382,13 @@ export interface TranslationDict {
     signInBtn: string;
     signUpBtn: string;
     magicLinkBtn: string;
+    emailCodeTab: string;
+    passwordTab: string;
+    sendCodeBtn: string;
+    codeLabel: string;
+    verifyCodeBtn: string;
+    codeSentNotice: string;
+    resendCodeBtn: string;
     signOutBtn: string;
     leaderboardOptIn: string;
     migratedToast: string;

@@ -378,7 +378,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // -------------------------------------------------------------------------
     const fetchSupabasePassport = async () => {
       const [
-        { data: profileRow },
+        { data: accountRow },
         { data: xpRows },
         { data: attendanceRows },
         { data: badgeRows },
@@ -390,7 +390,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         { data: upcomingEvRows },
         { data: memberRpcData },
       ] = await Promise.all([
-        userClient.from('profiles').select('*').eq('id', user.id).maybeSingle(),
+        userClient.from('member_accounts').select('*').eq('id', user.id).maybeSingle(),
         userClient.from('xp_transactions').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
         userClient.from('attendance_records').select('*').eq('user_id', user.id).order('session_date', { ascending: false }),
         userClient.from('badges').select('*').eq('user_id', user.id),
@@ -404,7 +404,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ]);
 
       const rewards = parseXpRewards(settingsRows?.value);
-      const displayName = profileRow?.display_name || user.email?.split('@')[0] || 'Member';
       const rpcPayload = (memberRpcData ?? {}) as {
         membership?: {
           status?: 'active_paid' | 'active_unpaid' | 'pending_application' | 'not_registered';
@@ -416,6 +415,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           phone?: string;
           chessElo?: number | null;
           preferredPiece?: string;
+          firstName?: string;
+          lastName?: string;
         };
         registrations?: {
           id: string;
@@ -438,6 +439,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       };
 
       const membershipInfo = rpcPayload.membership ?? {};
+      const rosterFullName = [membershipInfo.firstName, membershipInfo.lastName].filter(Boolean).join(' ').trim();
+      const displayName = accountRow?.display_name || rosterFullName || user.email?.split('@')[0] || 'Member';
       const membershipStatus = membershipInfo.status ?? 'not_registered';
       const registrations = rpcPayload.registrations ?? [];
       const matchHistory = rpcPayload.matchHistory ?? [];
@@ -520,14 +523,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           displayName,
           email: user.email || '',
           role: 'member',
-          phone: profileRow?.phone || membershipInfo.phone || '',
-          faculty: profileRow?.faculty || membershipInfo.faculty || '',
-          chessElo: profileRow?.chess_elo ?? membershipInfo.chessElo ?? null,
-          preferredPiece: profileRow?.preferred_piece || membershipInfo.preferredPiece || 'p',
-          language: profileRow?.language || 'fr',
-          showOnLeaderboard: Boolean(profileRow?.show_on_leaderboard),
-          bio: profileRow?.bio || '',
-          favoriteOpening: profileRow?.favorite_opening || '',
+          phone: membershipInfo.phone || '',
+          faculty: membershipInfo.faculty || '',
+          chessElo: membershipInfo.chessElo ?? null,
+          preferredPiece: membershipInfo.preferredPiece || 'p',
+          language: accountRow?.language || 'fr',
+          showOnLeaderboard: Boolean(accountRow?.show_on_leaderboard),
+          bio: accountRow?.bio || '',
+          favoriteOpening: accountRow?.favorite_opening || '',
         },
         membership: {
           status: membershipStatus,
@@ -600,6 +603,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (action === 'update_profile') {
       const displayName = cleanString(body.displayName, 80);
+      const firstName = cleanString(body.firstName, 60);
+      const lastName = cleanString(body.lastName, 60);
       const language = body.language === 'en' || body.language === 'ar' ? body.language : 'fr';
       const bio = cleanString(body.bio, 240);
       const favoriteOpening = cleanString(body.favoriteOpening, 100);
@@ -610,22 +615,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const chessElo = Number.isFinite(rawElo) && rawElo >= 100 && rawElo <= 3200 ? Math.round(rawElo) : null;
       const rawPiece = cleanString(body.preferredPiece, 4).toLowerCase();
 
-      const updates: Record<string, unknown> = {
-        id: user.id,
-        role: 'member',
-        updated_at: new Date().toISOString(),
-      };
-      if (displayName.length >= 2) updates.display_name = displayName;
-      if (body.language !== undefined) updates.language = language;
-      if (body.showOnLeaderboard !== undefined) updates.show_on_leaderboard = Boolean(body.showOnLeaderboard);
-      if (body.bio !== undefined) updates.bio = bio;
-      if (body.favoriteOpening !== undefined) updates.favorite_opening = favoriteOpening;
-      if (body.phone !== undefined) updates.phone = phone;
-      if (body.faculty !== undefined) updates.faculty = faculty;
-      if (body.chessElo !== undefined) updates.chess_elo = chessElo;
-      if (['p', 'n', 'b', 'r', 'q', 'k'].includes(rawPiece)) updates.preferred_piece = rawPiece;
+      await userClient.rpc('sync_my_member_profile', {
+        p_first_name: firstName || null,
+        p_last_name: lastName || null,
+        p_display_name: displayName.length >= 2 ? displayName : null,
+        p_phone: body.phone !== undefined ? phone : null,
+        p_faculty: body.faculty !== undefined ? faculty : null,
+        p_chess_elo: body.chessElo !== undefined ? chessElo : null,
+        p_preferred_piece: ['p', 'n', 'b', 'r', 'q', 'k'].includes(rawPiece) ? rawPiece : null,
+        p_language: body.language !== undefined ? language : null,
+        p_show_on_leaderboard: body.showOnLeaderboard !== undefined ? Boolean(body.showOnLeaderboard) : null,
+        p_bio: body.bio !== undefined ? bio : null,
+        p_favorite_opening: body.favoriteOpening !== undefined ? favoriteOpening : null,
+      });
 
-      await userClient.from('profiles').upsert(updates, { onConflict: 'id' });
       return res.status(200).json({ ok: true, passport: await fetchSupabasePassport() });
     }
 

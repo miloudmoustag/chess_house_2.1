@@ -33,7 +33,8 @@ interface AuthContextValue {
     meta?: SignUpMeta
   ) => Promise<{ error?: string }>;
   signInWithGoogle: (meta?: { faculty?: string }) => Promise<{ error?: string; oauthUrl?: string }>;
-  sendMagicLink: (email: string) => Promise<{ error?: string }>;
+  sendMagicLink: (email: string, meta?: { faculty?: string }) => Promise<{ error?: string }>;
+  verifyEmailCode: (email: string, code: string, meta?: { faculty?: string }) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   updateLeaderboardOptIn: (optIn: boolean) => Promise<void>;
 }
@@ -112,45 +113,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const metaFaculty =
         (typeof userMeta?.faculty === 'string' && userMeta.faculty.trim()) || pendingFaculty;
 
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('display_name, show_on_leaderboard, faculty')
-        .eq('id', id)
-        .maybeSingle();
+      // Read account preferences (`member_accounts`) and member roster row (`profiles`)
+      const [{ data: account }, { data: profileRow }] = await Promise.all([
+        supabase
+          .from('member_accounts')
+          .select('display_name, show_on_leaderboard')
+          .eq('id', id)
+          .maybeSingle(),
+        supabase
+          .from('profiles')
+          .select('first_name, last_name, faculty')
+          .eq('user_id', id)
+          .maybeSingle(),
+      ]);
 
-      if (!profile) {
-        const insertPayload: Record<string, unknown> = {
-          id,
-          display_name: metaName,
-          role: 'member',
-          show_on_leaderboard: false,
-        };
-        if (typeof userMeta?.phone === 'string' && userMeta.phone.trim()) {
-          insertPayload.phone = userMeta.phone.trim();
-        }
-        if (metaFaculty) {
-          insertPayload.faculty = metaFaculty;
-        }
-        if (typeof userMeta?.chess_elo === 'number') {
-          insertPayload.chess_elo = userMeta.chess_elo;
-        }
-        if (typeof userMeta?.preferred_piece === 'string' && userMeta.preferred_piece.trim()) {
-          insertPayload.preferred_piece = userMeta.preferred_piece.trim();
-        }
-        await supabase.from('profiles').insert(insertPayload);
-      } else if (pendingFaculty) {
-        await supabase.from('profiles').update({ faculty: pendingFaculty }).eq('id', id);
+      // Ensure account & profile sync (also applies pending faculty selected before Google/OTP redirect)
+      if (!account || !profileRow || metaFaculty) {
+        await supabase.rpc('sync_my_member_profile', {
+          p_first_name: typeof userMeta?.first_name === 'string' ? userMeta.first_name.trim() || null : null,
+          p_last_name: typeof userMeta?.last_name === 'string' ? userMeta.last_name.trim() || null : null,
+          p_display_name: account?.display_name || metaName,
+          p_phone: typeof userMeta?.phone === 'string' ? userMeta.phone.trim() || null : null,
+          p_faculty: metaFaculty || null,
+          p_chess_elo: typeof userMeta?.chess_elo === 'number' ? userMeta.chess_elo : null,
+          p_preferred_piece: typeof userMeta?.preferred_piece === 'string' ? userMeta.preferred_piece.trim() || null : null,
+        });
       }
+
       if (pendingFaculty) {
         localStorage.removeItem(PENDING_FACULTY_KEY);
       }
 
+      const rosterFullName = [profileRow?.first_name, profileRow?.last_name].filter(Boolean).join(' ').trim();
       setUser({
         id,
         email,
-        displayName: profile?.display_name || metaName,
+        displayName: account?.display_name || rosterFullName || metaName,
         role: 'member',
-        showOnLeaderboard: Boolean(profile?.show_on_leaderboard),
+        showOnLeaderboard: Boolean(account?.show_on_leaderboard),
         accessToken,
       });
     }
@@ -176,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error: error.message };
     }
     if (cleanFaculty && data.user) {
-      await supabase.from('profiles').update({ faculty: cleanFaculty }).eq('id', data.user.id);
+      await supabase.rpc('sync_my_member_profile', { p_faculty: cleanFaculty });
       localStorage.removeItem(PENDING_FACULTY_KEY);
     }
     return {};
@@ -188,7 +188,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     displayName: string,
     meta?: SignUpMeta
   ) => {
-    const cleanName = displayName.trim() || `${meta?.firstName ?? ''} ${meta?.lastName ?? ''}`.trim() || email.split('@')[0];
+    const cleanName =
+      displayName.trim() || `${meta?.firstName ?? ''} ${meta?.lastName ?? ''}`.trim() || email.split('@')[0];
     if (!supabase) {
       previewSignInAs(email, cleanName, meta?.faculty?.trim() || undefined);
       if (meta && (meta.phone || meta.faculty || meta.chessElo || meta.preferredPiece)) {
@@ -201,6 +202,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: JSON.stringify({
             action: 'update_profile',
             displayName: cleanName,
+            firstName: meta.firstName?.trim() || '',
+            lastName: meta.lastName?.trim() || '',
             phone: meta.phone || '',
             faculty: meta.faculty?.trim() || '',
             chessElo: meta.chessElo ?? null,
@@ -214,6 +217,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email,
       password,
       options: {
+        emailRedirectTo: window.location.origin + '/my-chess-house',
         data: {
           display_name: cleanName,
           first_name: meta?.firstName?.trim() || undefined,
@@ -226,16 +230,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
     });
     if (error) return { error: error.message };
-    if (data.user) {
-      await supabase.from('profiles').upsert({
-        id: data.user.id,
-        display_name: cleanName,
-        phone: meta?.phone?.trim() || '',
-        faculty: meta?.faculty?.trim() || '',
-        chess_elo: meta?.chessElo ?? null,
-        preferred_piece: meta?.preferredPiece || 'p',
-        role: 'member',
-        show_on_leaderboard: false,
+    if (data.session && data.user) {
+      await supabase.rpc('sync_my_member_profile', {
+        p_first_name: meta?.firstName?.trim() || null,
+        p_last_name: meta?.lastName?.trim() || null,
+        p_display_name: cleanName,
+        p_phone: meta?.phone?.trim() || '',
+        p_faculty: meta?.faculty?.trim() || null,
+        p_chess_elo: meta?.chessElo ?? null,
+        p_preferred_piece: meta?.preferredPiece || 'p',
       });
     }
     return {};
@@ -250,7 +253,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // Verify Google OAuth provider is enabled in Supabase before redirecting away from the page
     try {
       const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
         headers: { apikey: supabasePublishableKey },
@@ -286,8 +288,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) return { error: error.message };
     if (!data?.url) return { error: 'Unable to start Google sign-in.' };
 
-    // Google blocks rendering inside iframes (X-Frame-Options). Navigate top-level if possible,
-    // or return the OAuth URL so the page can offer a direct new-tab link.
     const inIframe = window.self !== window.top;
     if (!inIframe) {
       window.location.assign(data.url);
@@ -299,21 +299,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {};
       }
     } catch {
-      // Cross-origin iframe blocks window.top navigation — fall through to link UI
+      // Cross-origin iframe blocks window.top navigation
     }
     return { oauthUrl: data.url };
   };
 
-  const sendMagicLink = async (email: string) => {
+  const sendMagicLink = async (email: string, meta?: { faculty?: string }) => {
+    const cleanFaculty = meta?.faculty?.trim() || '';
     if (!supabase) {
-      previewSignInAs(email, email.split('@')[0] || 'Member');
+      previewSignInAs(email, email.split('@')[0] || 'Member', cleanFaculty || undefined);
       return {};
     }
+    if (cleanFaculty) {
+      localStorage.setItem(PENDING_FACULTY_KEY, cleanFaculty);
+    }
     const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin + '/my-chess-house' },
+      email: email.trim(),
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: window.location.origin + '/my-chess-house',
+      },
     });
-    return error ? { error: error.message } : {};
+    if (error) {
+      localStorage.removeItem(PENDING_FACULTY_KEY);
+      return { error: error.message };
+    }
+    return {};
+  };
+
+  const verifyEmailCode = async (email: string, code: string, meta?: { faculty?: string }) => {
+    const cleanFaculty = meta?.faculty?.trim() || '';
+    if (!supabase) {
+      previewSignInAs(email, email.split('@')[0] || 'Member', cleanFaculty || undefined);
+      return {};
+    }
+    if (cleanFaculty) {
+      localStorage.setItem(PENDING_FACULTY_KEY, cleanFaculty);
+    }
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: code.trim(),
+      type: 'email',
+    });
+    if (error) {
+      localStorage.removeItem(PENDING_FACULTY_KEY);
+      return { error: error.message };
+    }
+    if (cleanFaculty && data.user) {
+      await supabase.rpc('sync_my_member_profile', { p_faculty: cleanFaculty });
+      localStorage.removeItem(PENDING_FACULTY_KEY);
+    }
+    return {};
   };
 
   const signOut = async () => {
@@ -328,7 +364,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateLeaderboardOptIn = async (optIn: boolean) => {
     if (!user) return;
     if (supabase) {
-      await supabase.from('profiles').update({ show_on_leaderboard: optIn }).eq('id', user.id);
+      await supabase.rpc('sync_my_member_profile', { p_show_on_leaderboard: optIn });
     } else {
       const updated = { ...user, showOnLeaderboard: optIn };
       localStorage.setItem(PREVIEW_USER_KEY, JSON.stringify(updated));
@@ -383,6 +419,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signUpWithPassword,
         signInWithGoogle,
         sendMagicLink,
+        verifyEmailCode,
         signOut,
         updateLeaderboardOptIn,
       }}

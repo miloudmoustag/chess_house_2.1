@@ -25,50 +25,32 @@ Built to run on **Vercel Hobby (Free) + Supabase Free (URL + Publishable Key onl
   6. `GET /api/standings` — Public Open & Women Swiss pairings and Buchholz/Sonneborn-Berger standings (privacy-masked unless opted in).
   7. `GET/POST /api/passport` — Authenticated My Chess House dashboard & Chess House Passport gamification API (missions, badges, XP ledger, attendance history, match history, notifications, profile settings).
   8. `GET /api/keepalive` — Daily Vercel cron ping keeping Supabase active within the 7-day inactivity rule.
-- **Database (`supabase/migrations/`)**: 8 ordered SQL migrations + `seed.sql`, strict Row-Level Security, `pg_trgm` + `unaccent` fuzzy Arabic/Latin matching.
+- **Database (`supabase/setup_supabase.sql`)**: Single idempotent SQL setup script compatible with your existing `public.profiles` roster (`id, first_name, last_name, phone, email, chess_elo, created_at, fees_states`), adding `faculty` (default `NULL`), `member_accounts`, trigger-protected `fees_states`, strict Row-Level Security, and `security definer` RPCs.
 - **Chess House Academy**: Lazy-loaded 8-week "backwards" curriculum (`week1.json`–`week8.json`: Endgames -> Middlegame -> Openings), 108 `chess.js`-validated tactical puzzles, Web Worker alpha-beta practice lab (3 strengths + endgame verdict), 5-category PGN mistake analyzer + heatmap + Weakness Radar, SM-2 spaced repetition, Guess-the-Move, client-side PDF cheat-sheets/certificates, and Socratic AI Coach.
 
 ---
 
 ## 2. Deployment Instructions (Vercel + Supabase + Turnstile + Gemini)
 
-### Step 1 — Create Supabase Project & Run SQL Migrations
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** in your Supabase dashboard and run each file in order:
-   - `supabase/migrations/001_extensions_and_helpers.sql`
-   - `supabase/migrations/002_core_tables.sql`
-   - `supabase/migrations/003_rls_policies.sql`
-   - `supabase/migrations/004_register_player_rpc.sql`
-   - `supabase/migrations/005_passport_and_dashboard.sql`
-   - `supabase/migrations/006_google_auth_and_member_linking.sql`
-   - `supabase/migrations/007_tournament_players.sql`
-   - `supabase/migrations/008_publish_ready_publishable_rls.sql`
-   - `supabase/seed.sql` (seeds the **30 November 2026** internal tournament, Passport XP defaults, and public settings).
+### Step 1 — Run the Single Unified SQL Script in Supabase
+1. Open **SQL Editor** in your Supabase project (`https://supabase.com/dashboard`).
+2. Paste and run **`supabase/setup_supabase.sql`** once (it preserves your existing `public.profiles` rows, keeps `faculty` as `NULL` until each member edits it, protects `fees_states` so students cannot modify it, and creates all tables, RLS policies, triggers, and RPCs).
 
-### Step 2 — Import Club Members in Supabase Dashboard
-1. Open **Supabase Table Editor -> `members` -> Import CSV** and upload your club roster formatted as `full_name,identifier,email,phone,department,faculty,fees_paid` (see `supabase/sample_members.csv`).
-2. Triggers automatically normalize `name_key` so Google OAuth / email accounts match existing club members automatically.
+### Step 2 — Enable Email Verification Code (OTP) & Google Sign-In
+1. **Email Verification Code**: In **Supabase → Authentication → Providers → Email**, make sure **Email** is enabled. Then go to **Authentication → Email Templates → Magic Link** and include `{{ .Token }}` in the email body (for example: `<p>Your Chess House verification code is: <strong>{{ .Token }}</strong></p>`) so students receive a 6-digit code they can type right into `/account`.
+2. **Continue with Google**: Create an OAuth Client ID (Web application) in Google Cloud Console with Authorized redirect URI `https://<your-project-ref>.supabase.co/auth/v1/callback`, then paste the Client ID and Client Secret into **Supabase → Authentication → Providers → Google** and toggle it **On**.
+3. **Redirect URLs**: In **Supabase → Authentication → URL Configuration**, set **Site URL** to your Vercel URL (e.g. `https://chess-house-2-1.vercel.app`) and add `https://chess-house-2-1.vercel.app/**` to **Redirect URLs**.
 
-### Step 3 — Create Cloudflare Turnstile Keys
-1. Sign in at [dash.cloudflare.com](https://dash.cloudflare.com) -> **Turnstile** -> **Add Widget** (free tier).
-2. Add your production domain (e.g. `*.vercel.app` and custom domain) plus `localhost`.
-3. Copy the **Site Key** (`VITE_TURNSTILE_SITE_KEY`) and **Secret Key** (`TURNSTILE_SECRET_KEY`).
+### Step 3 — Connect Vercel & Deploy
+1. Import your GitHub repository into **Vercel (Hobby plan)**.
+2. In **Vercel → Project Settings → Environment Variables**, add:
+   - `VITE_SUPABASE_URL` = `https://<your-project-ref>.supabase.co`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_...`
+   - `SUPABASE_URL` = `https://<your-project-ref>.supabase.co`
+   - `SUPABASE_PUBLISHABLE_KEY` = `sb_publishable_...`
+   - Optional: `VITE_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `CRON_SECRET`, `SHOW_PERSONAL_CONTACT` (`false`).
+3. Click **Deploy** (or **Redeploy** after saving environment variables). Vercel builds with `npm run build` and runs `/api/*` automatically.
 
-### Step 4 — Configure Gemini API Key & Model
-1. Obtain a Gemini API key from Google AI Studio.
-2. Set `GEMINI_API_KEY` (server-only) and optionally `GEMINI_MODEL` (defaults to `gemini-4-hydrogen`).
-
-### Step 5 — Set Vercel Environment Variables & Deploy
-1. Push this repository to GitHub/GitLab and import it into **Vercel (Hobby plan)**.
-2. Add the environment variables from `.env.example` in **Vercel -> Project Settings -> Environment Variables**:
-   - Client (`VITE_*`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY`
-   - Server-only: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `TURNSTILE_SECRET_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `CRON_SECRET`, `SHOW_PERSONAL_CONTACT` (`false`)
-3. Deploy! Vercel builds with `npm run build` (`tsx scripts/validate-puzzles.ts && vite build`) and runs the daily `/api/keepalive` cron from `vercel.json`.
-
-### Step 6 — Supabase Auth Redirect URLs & Google Sign-In
-1. In **Supabase -> Authentication -> URL Configuration**, set **Site URL** to your production URL and add `https://your-domain.vercel.app/**` to **Redirect URLs**.
-2. To enable **Continue with Google**: open **Supabase -> Authentication -> Providers -> Google**, enable it, and paste your Google OAuth Client ID and Secret from Google Cloud Console (set the Authorized Redirect URI in Google Cloud to `https://<your-project-ref>.supabase.co/auth/v1/callback`).
-3. Replace placeholder assets in `/public/images/placeholders/*.svg` (update paths in `src/data/images.ts`) and `/public/docs/*.pdf` (see `src/data/docs.ts`).
 
 ---
 

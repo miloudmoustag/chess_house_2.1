@@ -108,6 +108,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (error) {
         return res.status(500).json({ error: 'Could not submit application' });
       }
+
+      const splitParts = fullName.split(/\s+/);
+      const pFirst = firstName || splitParts[0] || '';
+      const pLast = lastName || splitParts.slice(1).join(' ');
+      await client.rpc('submit_new_member_profile', {
+        p_first_name: pFirst,
+        p_last_name: pLast,
+        p_phone: phone,
+        p_email: email,
+        p_chess_elo: chessElo,
+        p_faculty: faculty || null,
+        p_preferred_piece: preferredPiece,
+      });
+
       return res.status(200).json({ status: 'pending' });
     }
 
