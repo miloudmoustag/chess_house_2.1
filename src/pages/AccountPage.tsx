@@ -47,6 +47,7 @@ export const AccountPage: React.FC = () => {
   const [chessElo, setChessElo] = useState('');
   const [preferredPiece, setPreferredPiece] = useState<PieceSymbol>('p');
   const [manualPiece, setManualPiece] = useState(false);
+  const [googleOAuthUrl, setGoogleOAuthUrl] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -105,11 +106,13 @@ export const AccountPage: React.FC = () => {
   const handleGoogleContinue = async () => {
     setError('');
     setNotice('');
+    setGoogleOAuthUrl('');
     const formattedFaculty = formatFacultyValue(faculty, studyPlace);
     setBusy(true);
     try {
       const res = await signInWithGoogle({ faculty: formattedFaculty || undefined });
       if (res.error) setError(res.error);
+      else if (res.oauthUrl) setGoogleOAuthUrl(res.oauthUrl);
     } finally {
       setBusy(false);
     }
@@ -181,7 +184,7 @@ export const AccountPage: React.FC = () => {
           </div>
 
           {/* Continue with Google Button */}
-          <div>
+          <div className="space-y-2.5">
             <button
               type="button"
               onClick={handleGoogleContinue}
@@ -191,6 +194,18 @@ export const AccountPage: React.FC = () => {
               <GoogleLogoSvg className="w-4 h-4 shrink-0" />
               <span>{t.account.continueWithGoogle}</span>
             </button>
+
+            {googleOAuthUrl && (
+              <a
+                href={googleOAuthUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-md bg-[#538D4E] hover:bg-[#467A42] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                <GoogleLogoSvg className="w-4 h-4 shrink-0" />
+                <span>Open Google Account Chooser in new tab →</span>
+              </a>
+            )}
           </div>
 
           {/* Divider */}

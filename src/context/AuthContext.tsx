@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSupabaseConfigured, supabase, supabasePublishableKey, supabaseUrl } from '../lib/supabase';
 
 export type UserRole = 'member';
 
@@ -32,7 +32,7 @@ interface AuthContextValue {
     displayName: string,
     meta?: SignUpMeta
   ) => Promise<{ error?: string }>;
-  signInWithGoogle: (meta?: { faculty?: string }) => Promise<{ error?: string }>;
+  signInWithGoogle: (meta?: { faculty?: string }) => Promise<{ error?: string; oauthUrl?: string }>;
   sendMagicLink: (email: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   updateLeaderboardOptIn: (optIn: boolean) => Promise<void>;
@@ -241,24 +241,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return {};
   };
 
-  const signInWithGoogle = async (meta?: { faculty?: string }) => {
+  const signInWithGoogle = async (meta?: { faculty?: string }): Promise<{ error?: string; oauthUrl?: string }> => {
     const cleanFaculty = meta?.faculty?.trim() || '';
-    if (!supabase) {
-      return { error: 'Google sign-in requires Supabase authentication to be configured. Please sign up or sign in with your own email below.' };
+    if (!supabase || !supabaseUrl || !supabasePublishableKey) {
+      return {
+        error:
+          'Google sign-in requires Supabase authentication to be configured. Please sign up or sign in with your own email below.',
+      };
     }
+
+    // Verify Google OAuth provider is enabled in Supabase before redirecting away from the page
+    try {
+      const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+        headers: { apikey: supabasePublishableKey },
+      });
+      if (settingsRes.ok) {
+        const settingsData = (await settingsRes.json()) as { external?: { google?: boolean } };
+        if (settingsData?.external && settingsData.external.google === false) {
+          return {
+            error:
+              'Google OAuth is not enabled yet in Supabase (Authentication → Providers → Google). Enable Google in your Supabase Dashboard or sign in with your email below.',
+          };
+        }
+      }
+    } catch {
+      // Proceed to signInWithOAuth if settings preflight is unreachable
+    }
+
     if (cleanFaculty) {
       localStorage.setItem(PENDING_FACULTY_KEY, cleanFaculty);
     }
-    const { error } = await supabase.auth.signInWithOAuth({
+
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: window.location.origin + '/my-chess-house',
+        skipBrowserRedirect: true,
         queryParams: {
           prompt: 'select_account',
+          access_type: 'offline',
         },
       },
     });
-    return error ? { error: error.message } : {};
+    if (error) return { error: error.message };
+    if (!data?.url) return { error: 'Unable to start Google sign-in.' };
+
+    // Google blocks rendering inside iframes (X-Frame-Options). Navigate top-level if possible,
+    // or return the OAuth URL so the page can offer a direct new-tab link.
+    const inIframe = window.self !== window.top;
+    if (!inIframe) {
+      window.location.assign(data.url);
+      return {};
+    }
+    try {
+      if (window.top) {
+        window.top.location.href = data.url;
+        return {};
+      }
+    } catch {
+      // Cross-origin iframe blocks window.top navigation — fall through to link UI
+    }
+    return { oauthUrl: data.url };
   };
 
   const sendMagicLink = async (email: string) => {
