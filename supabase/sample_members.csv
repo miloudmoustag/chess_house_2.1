@@ -1,0 +1,6 @@
+full_name,identifier,email,phone,department,status,fees_paid,season
+Miloud Moustage,CNE2025001,miloudmoustage@gmail.com,0634262883,Génie Informatique,active,true,2026/27
+Douae Bouuda,CNE2025002,douae.example@usms.ac.ma,0600000002,Biologie & Chimie,active,true,2026/27
+Ayoub Elataoui,CNE2025003,ayoub.example@usms.ac.ma,0600000003,Mathématiques Appliquées,active,true,2026/27
+Khalid Elmouhi,CNE2025004,khalid.example@usms.ac.ma,0600000004,Physique,active,true,2026/27
+Salma Benali,CNE2025005,salma.example@usms.ac.ma,0600000005,MIP,active,false,2026/27
