@@ -114,7 +114,7 @@ type DashboardTab = 'overview' | 'passport' | 'history' | 'tournaments' | 'profi
 
 export const MyChessHousePage: React.FC = () => {
   const { t, pick, setLocale } = useI18n();
-  const { user, signOut, updateLeaderboardOptIn, isSupabaseReady, previewSignInAs } = useAuth();
+  const { user, signOut, updateLeaderboardOptIn } = useAuth();
   const { state } = useStudy();
 
   const [tab, setTab] = useState<DashboardTab>('overview');
@@ -270,15 +270,6 @@ export const MyChessHousePage: React.FC = () => {
           >
             {t.account.signInBtn} →
           </Link>
-          {!isSupabaseReady && (
-            <button
-              type="button"
-              onClick={() => previewSignInAs('student@fstbm.ma', 'FST Student')}
-              className="px-4 py-3 rounded-lg border border-[var(--border-strong)] text-xs font-semibold hover:bg-[var(--bg-subtle)]"
-            >
-              Preview as Member
-            </button>
-          )}
         </div>
       </div>
     );

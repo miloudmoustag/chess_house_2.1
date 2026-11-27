@@ -170,50 +170,7 @@ export interface LocalNotification {
   createdAt: string;
 }
 
-const initialMembers: LocalMember[] = [
-  {
-    id: 'm-1',
-    full_name: 'Demo FST Member',
-    name_key: normalizeName('Demo FST Member'),
-    identifier: 'CNE2025001',
-    email: 'fst.member@usms.ac.ma',
-    phone: '0600000001',
-    department: 'Génie Informatique',
-    faculty: 'FST — Génie Informatique',
-    status: 'active',
-    fees_paid: true,
-    season: '2026/27',
-    created_at: '2025-10-18T12:00:00Z',
-  },
-  {
-    id: 'm-2',
-    full_name: 'Demo FST Unpaid',
-    name_key: normalizeName('Demo FST Unpaid'),
-    identifier: 'CNE2025002',
-    email: 'fst.unpaid@usms.ac.ma',
-    phone: '0600000002',
-    department: 'MIP',
-    faculty: 'FST — MIP',
-    status: 'active',
-    fees_paid: false,
-    season: '2026/27',
-    created_at: '2025-10-18T12:00:00Z',
-  },
-  {
-    id: 'm-3',
-    full_name: 'Demo ENSA Member',
-    name_key: normalizeName('Demo ENSA Member'),
-    identifier: 'CNE2025003',
-    email: 'ensa.member@usms.ac.ma',
-    phone: '0600000003',
-    department: 'Génie Logiciel',
-    faculty: 'ENSA — Génie Logiciel',
-    status: 'active',
-    fees_paid: true,
-    season: '2026/27',
-    created_at: '2025-10-18T12:00:00Z',
-  },
-];
+const initialMembers: LocalMember[] = [];
 
 const seededTournament: LocalTournament = {
   id: 't-nov-2026',
@@ -253,70 +210,12 @@ export const localStore = {
   applications: [] as LocalEnquiry[],
   contactMessages: [] as LocalContactMessage[],
   coachUsage: new Map<string, number>(),
-  xpTransactions: [
-    {
-      id: 'xp-demo-1',
-      userId: 'preview-student@fstbm.ma',
-      sourceKey: 'session:2026-11-23:monday_training',
-      activityType: 'training_session',
-      xpDelta: 20,
-      description: 'Monday Beginner Training — Bloc A',
-      status: 'verified',
-      createdAt: '2026-11-23T14:00:00Z',
-    },
-  ] as XpTransactionRecord[],
-  attendanceRecords: [
-    {
-      id: 'att-demo-1',
-      userId: 'preview-student@fstbm.ma',
-      memberId: null,
-      sessionDate: '2026-11-23',
-      sessionType: 'monday_training',
-      notes: 'Week 1 Backwards Curriculum',
-      createdAt: '2026-11-23T14:00:00Z',
-    },
-  ] as AttendanceRecord[],
+  xpTransactions: [] as XpTransactionRecord[],
+  attendanceRecords: [] as AttendanceRecord[],
   missionClaims: [] as LocalMissionClaim[],
   badgesByUser: new Map<string, Record<string, string>>(),
-  notifications: [
-    {
-      id: 'notif-demo-1',
-      userId: 'preview-student@fstbm.ma',
-      title: {
-        fr: 'Bienvenue dans Mon Espace Chess House',
-        en: 'Welcome to My Chess House',
-        ar: 'مرحباً بك في فضاء بيت الشطرنج',
-      },
-      body: {
-        fr: 'Votre Passeport est actif. Vos données restent privées par défaut sauf si vous choisissez de les afficher publiquement.',
-        en: 'Your Passport is active. Your data remains private by default unless you choose to make it public.',
-        ar: 'جوازك نشط الآن. تبقى بياناتك خاصة افتراضياً ما لم تختر عرضها للعموم.',
-      },
-      type: 'info',
-      isRead: false,
-      createdAt: '2026-11-25T10:00:00Z',
-    },
-  ] as LocalNotification[],
-  profileMeta: new Map<string, LocalProfileMeta>([
-    [
-      'preview-student@fstbm.ma',
-      {
-        userId: 'preview-student@fstbm.ma',
-        email: 'student@fstbm.ma',
-        displayName: 'FST Student',
-        language: 'fr',
-        showOnLeaderboard: false,
-        bio: 'Learning backwards from Week 1 endgames.',
-        favoriteOpening: 'Italian Game',
-        rating: 940,
-        academyWeeksSolid: [1],
-        puzzlesSolvedCount: 5,
-        dailyPuzzlesDate: '',
-        dailyPuzzlesCount: 0,
-        lessonDoneDate: '',
-      },
-    ],
-  ]),
+  notifications: [] as LocalNotification[],
+  profileMeta: new Map<string, LocalProfileMeta>(),
   settings: {
     clubsReached: 24,
     iuccUniversities: 22,

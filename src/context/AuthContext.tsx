@@ -36,7 +36,6 @@ interface AuthContextValue {
   sendMagicLink: (email: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   updateLeaderboardOptIn: (optIn: boolean) => Promise<void>;
-  previewSignInAs: (email: string, displayName: string, faculty?: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -245,7 +244,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithGoogle = async (meta?: { faculty?: string }) => {
     const cleanFaculty = meta?.faculty?.trim() || '';
     if (!supabase) {
-      return { error: 'Preview mode active: pick a demo account below to test Google login.' };
+      return { error: 'Google sign-in requires Supabase authentication to be configured. Please sign up or sign in with your own email below.' };
     }
     if (cleanFaculty) {
       localStorage.setItem(PENDING_FACULTY_KEY, cleanFaculty);
@@ -343,7 +342,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         sendMagicLink,
         signOut,
         updateLeaderboardOptIn,
-        previewSignInAs,
       }}
     >
       {children}

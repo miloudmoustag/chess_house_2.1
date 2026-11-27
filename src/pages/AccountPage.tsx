@@ -19,13 +19,6 @@ import {
 const INPUT_CLASS =
   'w-full px-3.5 py-2.5 rounded-md border border-[#C6AF8B] dark:border-[#4A4238] bg-white dark:bg-[#1B1916] text-[#262421] dark:text-[#F2F0E6] text-sm focus:outline-none focus:ring-2 focus:ring-[#538D4E]';
 
-const PREVIEW_ROSTER_ACCOUNTS: { email: string; name: string; badge: string }[] = [
-  { email: 'fst.member@usms.ac.ma', name: 'Demo FST Member', badge: 'FST · Paid' },
-  { email: 'fst.unpaid@usms.ac.ma', name: 'Demo FST Unpaid', badge: 'FST · Fee Pending' },
-  { email: 'ensa.member@usms.ac.ma', name: 'Demo ENSA Member', badge: 'ENSA · Paid' },
-  { email: 'student@fstbm.ma', name: 'FST Student', badge: 'Demo (No Faculty)' },
-];
-
 export const AccountPage: React.FC = () => {
   const { t, locale } = useI18n();
   const navigate = useNavigate();
@@ -34,14 +27,12 @@ export const AccountPage: React.FC = () => {
   const safeNext = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/my-chess-house';
   const {
     user,
-    isSupabaseReady,
     signInWithPassword,
     signUpWithPassword,
     signInWithGoogle,
     sendMagicLink,
     signOut,
     updateLeaderboardOptIn,
-    previewSignInAs,
   } = useAuth();
   const { state, justMigrated } = useStudy();
 
@@ -56,8 +47,6 @@ export const AccountPage: React.FC = () => {
   const [chessElo, setChessElo] = useState('');
   const [preferredPiece, setPreferredPiece] = useState<PieceSymbol>('p');
   const [manualPiece, setManualPiece] = useState(false);
-  const [showPreviewGooglePicker, setShowPreviewGooglePicker] = useState(false);
-  const [customGoogleEmail, setCustomGoogleEmail] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,10 +106,6 @@ export const AccountPage: React.FC = () => {
     setError('');
     setNotice('');
     const formattedFaculty = formatFacultyValue(faculty, studyPlace);
-    if (!isSupabaseReady) {
-      setShowPreviewGooglePicker((prev) => !prev);
-      return;
-    }
     setBusy(true);
     try {
       const res = await signInWithGoogle({ faculty: formattedFaculty || undefined });
@@ -128,12 +113,6 @@ export const AccountPage: React.FC = () => {
     } finally {
       setBusy(false);
     }
-  };
-
-  const handlePreviewGooglePick = (pickEmail: string, name: string) => {
-    const formattedFaculty = formatFacultyValue(faculty, studyPlace);
-    previewSignInAs(pickEmail, name, formattedFaculty || undefined);
-    navigate(safeNext);
   };
 
   const handleMagicLink = async () => {
@@ -202,7 +181,7 @@ export const AccountPage: React.FC = () => {
           </div>
 
           {/* Continue with Google Button */}
-          <div className="space-y-2.5">
+          <div>
             <button
               type="button"
               onClick={handleGoogleContinue}
@@ -212,52 +191,6 @@ export const AccountPage: React.FC = () => {
               <GoogleLogoSvg className="w-4 h-4 shrink-0" />
               <span>{t.account.continueWithGoogle}</span>
             </button>
-
-            {showPreviewGooglePicker && !isSupabaseReady && (
-              <div className="p-3.5 rounded-md border border-[#C6AF8B] dark:border-[#4A4238] bg-white/90 dark:bg-[#1B1916] space-y-2.5">
-                <p className="text-xs font-semibold text-[#574E44] dark:text-[#BFB8AC]">
-                  Choose a Google account (preview roster auto-links existing club members):
-                </p>
-                <div className="space-y-1.5">
-                  {PREVIEW_ROSTER_ACCOUNTS.map((acct) => (
-                    <button
-                      key={acct.email}
-                      type="button"
-                      onClick={() => handlePreviewGooglePick(acct.email, acct.name)}
-                      className="w-full px-3 py-2 rounded border border-[#E2D4BC] dark:border-[#3A332B] hover:bg-[#FAF5E8] dark:hover:bg-[#2A2621] flex items-center justify-between text-left text-xs transition-colors"
-                    >
-                      <span>
-                        <strong className="block text-[#262421] dark:text-[#F2F0E6]">{acct.name}</strong>
-                        <span className="text-[#6B5F52] dark:text-[#A8A095]">{acct.email}</span>
-                      </span>
-                      <span className="font-mono-tabular text-[11px] font-semibold text-[#538D4E] dark:text-[#7FB979] shrink-0">
-                        {acct.badge}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <input
-                    type="email"
-                    value={customGoogleEmail}
-                    onChange={(e) => setCustomGoogleEmail(e.target.value)}
-                    placeholder="Or any Google email..."
-                    className="flex-1 px-2.5 py-1.5 rounded border border-[#C6AF8B] dark:border-[#4A4238] bg-white dark:bg-[#24211D] text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!customGoogleEmail.trim()) return;
-                      const em = customGoogleEmail.trim();
-                      handlePreviewGooglePick(em, em.split('@')[0] || 'Student');
-                    }}
-                    className="px-3 py-1.5 rounded bg-[#538D4E] text-white text-xs font-semibold whitespace-nowrap shrink-0"
-                  >
-                    Continue
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Divider */}
